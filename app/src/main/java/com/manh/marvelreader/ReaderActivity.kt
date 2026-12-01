@@ -2,7 +2,6 @@ package com.manh.marvelreader
 
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
-import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.LayoutInflater
