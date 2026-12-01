@@ -7,40 +7,52 @@ import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 
-/**
- * Bộ cào truyện tranh đa năng hỗ trợ ReadAllComics (nguồn Marvel/DC rất đầy đủ)
- * và chế độ bóc tách ảnh trực tiếp từ bất kỳ đường link chương truyện nào.
- */
 object ComicScraper {
 
     private const val BASE_URL = "https://readallcomics.com"
     private const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 13; SM-F946B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 
     suspend fun searchComics(query: String): List<ComicSeries> = withContext(Dispatchers.IO) {
         val results = mutableListOf<ComicSeries>()
         val encoded = URLEncoder.encode(query.trim(), "UTF-8")
         val searchUrl = "$BASE_URL/?story=$encoded&s=&type=comic"
 
-        val doc = Jsoup.connect(searchUrl)
-            .userAgent(USER_AGENT)
-            .timeout(20_000)
-            .get()
+        try {
+            val doc = Jsoup.connect(searchUrl)
+                .userAgent(USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9,vi;q=0.8")
+                .header("Sec-Ch-Ua", "\"Chromium\";v=\"122\", \"Not(A:Brand\";v=\"24\", \"Google Chrome\";v=\"122\"")
+                .header("Sec-Ch-Ua-Mobile", "?0")
+                .header("Sec-Ch-Ua-Platform", "\"Windows\"")
+                .header("Sec-Fetch-Dest", "document")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .header("Sec-Fetch-User", "?1")
+                .header("Upgrade-Insecure-Requests", "1")
+                .referrer("https://www.google.com/")
+                .followRedirects(true)
+                .timeout(25_000)
+                .get()
 
-        // Selector chính của ReadAllComics
-        val links = doc.select("ul.list-story li a, .list-story a, article a")
-        val seen = HashSet<String>()
-        for (a in links) {
-            val href = a.absUrl("href").trim()
-            val title = a.attr("title").ifBlank { a.text() }.trim()
-            if (href.startsWith("http") &&
-                title.length > 2 &&
-                (href.contains("/category/") || href.contains(BASE_URL)) &&
-                !href.contains("#") &&
-                seen.add(href)
-            ) {
-                results.add(ComicSeries(title = title, url = href))
+            val links = doc.select("ul.list-story li a, .list-story a, article a")
+            val seen = HashSet<String>()
+            for (a in links) {
+                val href = a.absUrl("href").trim()
+                val title = a.attr("title").ifBlank { a.text() }.trim()
+                if (href.startsWith("http") &&
+                    title.length > 2 &&
+                    (href.contains("/category/") || href.contains(BASE_URL)) &&
+                    !href.contains("#") &&
+                    seen.add(href)
+                ) {
+                    results.add(ComicSeries(title = title, url = href))
+                }
             }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            throw e
         }
         results
     }
@@ -49,7 +61,11 @@ object ComicScraper {
         val chapters = mutableListOf<ComicChapter>()
         val doc = Jsoup.connect(seriesUrl)
             .userAgent(USER_AGENT)
-            .timeout(20_000)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .referrer(BASE_URL)
+            .followRedirects(true)
+            .timeout(25_000)
             .get()
 
         val links = doc.select("ul.list-story li a, .list-story a")
@@ -62,7 +78,6 @@ object ComicScraper {
             }
         }
 
-        // Nếu link người dùng đưa vào thực chất là link của 1 chương truyện luôn
         if (chapters.isEmpty()) {
             val pageTitle = doc.title().ifBlank { "Chapter" }
             chapters.add(ComicChapter(title = pageTitle, url = seriesUrl))
@@ -74,11 +89,13 @@ object ComicScraper {
         val imageUrls = mutableListOf<String>()
         val doc = Jsoup.connect(chapterUrl)
             .userAgent(USER_AGENT)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
             .referrer(BASE_URL)
-            .timeout(25_000)
+            .followRedirects(true)
+            .timeout(30_000)
             .get()
 
-        // Thử các container phổ biến của các trang đọc comic (ReadAllComics, Madara, WP Comic...)
         val selectors = listOf(
             "center img",
             "div.reading-content img",
@@ -101,7 +118,6 @@ object ComicScraper {
                     imageUrls.add(rawUrl)
                 }
             }
-            // Dừng ngay khi tìm thấy danh sách trang truyện hợp lệ
             if (imageUrls.size >= 3) break
         }
 
