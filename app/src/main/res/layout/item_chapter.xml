@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/bg_input"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <TextView
+        android:id="@+id/tvChapterTitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="@color/text_primary"
+        android:textSize="14sp" />
+
+    <Button
+        android:id="@+id/btnReadOnline"
+        android:layout_width="wrap_content"
+        android:layout_height="38dp"
+        android:layout_marginStart="6dp"
+        android:backgroundTint="@color/surface_card"
+        android:minWidth="0dp"
+        android:paddingHorizontal="10dp"
+        android:text="Đọc"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
+
+    <Button
+        android:id="@+id/btnDownloadChapter"
+        android:layout_width="wrap_content"
+        android:layout_height="38dp"
+        android:layout_marginStart="6dp"
+        android:backgroundTint="@color/marvel_red"
+        android:minWidth="0dp"
+        android:paddingHorizontal="10dp"
+        android:text="Tải về"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
+</LinearLayout>

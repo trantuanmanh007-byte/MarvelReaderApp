@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Marvel Comic Reader</string>
+    <string name="tab_online">Tìm Online</string>
+    <string name="tab_library">Thư viện Offline</string>
+    <string name="search_hint">Tìm truyện Marvel (vd: Spider-Man, Avengers)...</string>
+    <string name="url_hint">Hoặc dán trực tiếp link chương truyện vào đây...</string>
+    <string name="btn_search">Tìm</string>
+    <string name="btn_open_url">Tải từ Link</string>
+    <string name="btn_import_cbz">Nhập file .CBZ</string>
+    <string name="btn_translate_on">Việt hóa: BẬT</string>
+    <string name="btn_translate_off">Việt hóa: TẮT</string>
+    <string name="mode_vertical">Cuộn dọc</string>
+    <string name="mode_horizontal">Lật ngang</string>
+</resources>

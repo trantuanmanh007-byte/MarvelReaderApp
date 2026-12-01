@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#000000">
+
+    <com.manh.marvelreader.ui.ZoomImageView
+        android:id="@+id/ivComicPage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:adjustViewBounds="true"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/tvTranslatingBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="10dp"
+        android:background="#CC141418"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="5dp"
+        android:text="Đang dịch AI..."
+        android:textColor="@color/accent_gold"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</FrameLayout>

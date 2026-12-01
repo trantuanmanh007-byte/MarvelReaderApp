@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="marvel_red">#E23636</color>
+    <color name="marvel_red_dark">#B71C1C</color>
+    <color name="bg_dark">#121216</color>
+    <color name="surface_dark">#1E1E24</color>
+    <color name="surface_card">#272730</color>
+    <color name="text_primary">#F5F5F7</color>
+    <color name="text_secondary">#A0A0B0</color>
+    <color name="accent_gold">#F5B731</color>
+    <color name="accent_green">#2ECC71</color>
+</resources>
