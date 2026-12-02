@@ -262,7 +262,7 @@ class ReaderActivity : AppCompatActivity() {
                     } else {
                         holder.tvBadge.visibility = View.VISIBLE
                         val translated = try {
-                            ComicTranslator.translateComicPage(orig)
+                            ComicTranslator.translateComicPage(this@ReaderActivity,orig)
                         } catch (e: Exception) {
                             orig
                         }
