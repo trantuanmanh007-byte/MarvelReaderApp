@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
@@ -144,7 +145,7 @@ class ComicStorage(private val context: Context) {
     }
 
     /**
-     * Nhập file truyện tranh .CBZ (ZIP) có sẵn trong điện thoại vào thư viện Offline
+     * Nhập file truyện tranh .CBZ (ZIP) theo luồng trực tiếp ra ổ nhớ, giải nén an toàn
      */
     suspend fun importCbzFromUri(uri: Uri, displayName: String): OfflineChapter = withContext(Dispatchers.IO) {
         val cleanTitle = displayName.substringBeforeLast(".")
@@ -153,29 +154,39 @@ class ComicStorage(private val context: Context) {
         chapterDir.mkdirs()
         File(chapterDir, "title.txt").writeText(cleanTitle)
 
-        val extractedEntries = mutableListOf<Pair<String, ByteArray>>()
-        context.contentResolver.openInputStream(uri)?.use { inputStream ->
-            ZipInputStream(inputStream).use { zis ->
-                var entry = zis.nextEntry
-                while (entry != null) {
-                    if (!entry.isDirectory) {
-                        val name = entry.name.lowercase()
-                        if (name.endsWith(".jpg") || name.endsWith(".jpeg") || name.endsWith(".png") || name.endsWith(".webp")) {
-                            extractedEntries.add(entry.name to zis.readBytes())
+        val buffer = ByteArray(32 * 1024)
+        var count = 1
+
+        context.contentResolver.openInputStream(uri)?.let { rawIn ->
+            BufferedInputStream(rawIn).use { bis ->
+                ZipInputStream(bis).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory) {
+                            val entryName = entry.name
+                            val simpleName = File(entryName).name.lowercase()
+                            if (!simpleName.startsWith(".") && !entryName.contains("__MACOSX") && (
+                                simpleName.endsWith(".jpg") ||
+                                simpleName.endsWith(".jpeg") ||
+                                simpleName.endsWith(".png") ||
+                                simpleName.endsWith(".webp")
+                            )) {
+                                val ext = simpleName.substringAfterLast(".", "jpg")
+                                val outFile = File(chapterDir, String.format("page_%04d.%s", count++, ext))
+                                FileOutputStream(outFile).use { fos ->
+                                    var bytesRead: Int
+                                    while (zis.read(buffer).also { bytesRead = it } != -1) {
+                                        fos.write(buffer, 0, bytesRead)
+                                    }
+                                }
+                            }
                         }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
                     }
-                    zis.closeEntry()
-                    entry = zis.nextEntry
                 }
             }
         } ?: throw IllegalStateException("Không thể mở file CBZ này.")
-
-        extractedEntries.sortBy { it.first }
-        extractedEntries.forEachIndexed { idx, (origName, bytes) ->
-            val ext = origName.substringAfterLast(".", "jpg")
-            val outFile = File(chapterDir, String.format("page_%04d.%s", idx + 1, ext))
-            outFile.writeBytes(bytes)
-        }
 
         val pages = getSortedImageFiles(chapterDir)
         if (pages.isEmpty()) {
