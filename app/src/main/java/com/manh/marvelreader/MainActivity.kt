@@ -71,14 +71,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun initTranslationModel() {
-        lifecycleScope.launch {
-            binding.tvModelStatus.text = "AI Dịch: Đang tải gói Anh-Việt..."
-            val ready = ComicTranslator.ensureModelDownloaded()
-            binding.tvModelStatus.text = if (ready) {
-                "AI Dịch Anh-Việt: Sẵn sàng"
-            } else {
-                "AI Dịch: Cần mạng lần đầu"
+        val prefs = getSharedPreferences("marvel_reader_prefs", MODE_PRIVATE)
+        val hasKey = prefs.getString("gemini_api_key", "")?.isNotBlank() == true
+
+        binding.tvModelStatus.text = if (hasKey) "AI Dịch: Gemini Flash (Chuẩn)" else "AI Dịch: Chạm để nhập Key"
+        binding.tvModelStatus.setOnClickListener {
+            val input = android.widget.EditText(this).apply {
+                hint = "Dán Gemini API Key vào đây..."
+                setText(prefs.getString("gemini_api_key", ""))
             }
+            AlertDialog.Builder(this)
+                .setTitle("Cài đặt AI Dịch Chuẩn Xác")
+                .setMessage("Nhập Gemini API Key miễn phí từ aistudio.google.com để câu thoại dịch tự nhiên và đúng chất comic:")
+                .setView(input)
+                .setPositiveButton("Lưu") { _, _ ->
+                    val key = input.text.toString().trim()
+                    prefs.edit().putString("gemini_api_key", key).apply()
+                    binding.tvModelStatus.text = if (key.isNotBlank()) "AI Dịch: Gemini Flash (Chuẩn)" else "AI Dịch: ML Kit Offline"
+                    Toast.makeText(this, "Đã lưu API Key thành công!", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Hủy", null)
+                .show()
+        }
+
+        lifecycleScope.launch {
+            ComicTranslator.ensureModelDownloaded()
         }
     }
 
