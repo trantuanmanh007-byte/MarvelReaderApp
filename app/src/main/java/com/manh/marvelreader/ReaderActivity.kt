@@ -4,7 +4,10 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -29,6 +32,7 @@ import okhttp3.Request
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 
 class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
@@ -41,6 +45,7 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private var isTranslationEnabled = false
     private var isTtsEnabled = false
+    private var isAutoScrollEnabled = true
     private var isHorizontalMode = false
     private var chapterId: String = "temp"
     private var currentVisiblePage: Int = 0
@@ -48,9 +53,12 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var autoAdvanceRunnable: Runnable? = null
+
     private val originalBitmapCache = LinkedHashMap<Int, Bitmap>()
     private val translatedBitmapCache = LinkedHashMap<Int, Bitmap>()
-    private val spokenTextCache = mutableMapOf<Int, List<String>>()
+    private val spokenTextCache = mutableMapOf<Int, List<ComicTranslator.SpokenItem>>()
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -97,6 +105,89 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 textToSpeech?.setLanguage(Locale.getDefault())
             }
             isTtsReady = true
+            setupTtsProgressListener()
+        }
+    }
+
+    private fun setupTtsProgressListener() {
+        textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                utteranceId ?: return
+                val parts = utteranceId.split("_")
+                if (parts.size >= 4 && parts[0] == "page") {
+                    val page = parts[1].toIntOrNull() ?: return
+                    val idx = parts[2].toIntOrNull() ?: return
+                    runOnUiThread {
+                        if (isAutoScrollEnabled) {
+                            scrollToSentence(page, idx)
+                        }
+                    }
+                }
+            }
+
+            override fun onDone(utteranceId: String?) {
+                utteranceId ?: return
+                val parts = utteranceId.split("_")
+                if (parts.size >= 4 && parts[0] == "page") {
+                    val page = parts[1].toIntOrNull() ?: return
+                    val idx = parts[2].toIntOrNull() ?: return
+                    val total = parts[3].toIntOrNull() ?: return
+                    if (idx == total - 1) {
+                        runOnUiThread {
+                            if (isAutoScrollEnabled && (isTtsEnabled || isTranslationEnabled)) {
+                                autoAdvanceToNextPage(page)
+                            }
+                        }
+                    }
+                }
+            }
+
+            override fun onError(utteranceId: String?) {}
+        })
+    }
+
+    private fun scrollToSentence(page: Int, index: Int) {
+        val items = spokenTextCache[page] ?: return
+        val item = items.getOrNull(index) ?: return
+
+        if (isHorizontalMode) {
+            binding.rvPages.smoothScrollToPosition(page)
+            return
+        }
+
+        val holder = binding.rvPages.findViewHolderForAdapterPosition(page)
+        if (holder != null) {
+            val itemView = holder.itemView
+            val pageHeight = itemView.height
+            val targetYInView = itemView.top + (pageHeight * item.relY).toInt()
+            val targetScrollY = targetYInView - (binding.rvPages.height / 3)
+            if (abs(targetScrollY) > 20) {
+                binding.rvPages.smoothScrollBy(0, targetScrollY)
+            }
+        } else {
+            binding.rvPages.smoothScrollToPosition(page)
+        }
+    }
+
+    private fun autoAdvanceToNextPage(currentPage: Int) {
+        autoAdvanceRunnable?.let { handler.removeCallbacks(it) }
+        val nextPage = currentPage + 1
+        if (nextPage < pageSources.size) {
+            autoAdvanceRunnable = Runnable {
+                if (isTtsEnabled && isAutoScrollEnabled) {
+                    currentVisiblePage = nextPage
+                    binding.rvPages.smoothScrollToPosition(nextPage)
+                    binding.tvPageIndicator.text = "${nextPage + 1} / ${pageSources.size}"
+                    storage.saveLastReadPage(chapterId, nextPage)
+
+                    handler.postDelayed({
+                        if (isTtsEnabled) {
+                            speakPage(nextPage)
+                        }
+                    }, 500)
+                }
+            }
+            handler.postDelayed(autoAdvanceRunnable!!, 800)
         }
     }
 
@@ -113,10 +204,6 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     currentVisiblePage = pos
                     binding.tvPageIndicator.text = "${pos + 1} / ${pageSources.size}"
                     storage.saveLastReadPage(chapterId, pos)
-
-                    if (isTtsEnabled) {
-                        speakPage(pos)
-                    }
                 }
             }
         })
@@ -128,10 +215,10 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         binding.btnToggleTranslate.setOnClickListener {
             isTranslationEnabled = !isTranslationEnabled
             if (isTranslationEnabled) {
-                binding.btnToggleTranslate.text = "Việt hóa: BẬT"
+                binding.btnToggleTranslate.text = "Dịch: BẬT"
                 binding.btnToggleTranslate.backgroundTintList = ColorStateList.valueOf(getColor(R.color.marvel_red))
             } else {
-                binding.btnToggleTranslate.text = "Việt hóa: TẮT"
+                binding.btnToggleTranslate.text = "Dịch: TẮT"
                 binding.btnToggleTranslate.backgroundTintList = ColorStateList.valueOf(getColor(R.color.surface_card))
                 stopSpeaking()
             }
@@ -147,7 +234,7 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (isTtsEnabled) {
                 if (!isTranslationEnabled) {
                     isTranslationEnabled = true
-                    binding.btnToggleTranslate.text = "Việt hóa: BẬT"
+                    binding.btnToggleTranslate.text = "Dịch: BẬT"
                     binding.btnToggleTranslate.backgroundTintList = ColorStateList.valueOf(getColor(R.color.marvel_red))
                     pageAdapter.notifyDataSetChanged()
                 }
@@ -158,6 +245,18 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 binding.btnToggleTts.text = "Loa: TẮT"
                 binding.btnToggleTts.backgroundTintList = ColorStateList.valueOf(getColor(R.color.surface_card))
                 stopSpeaking()
+            }
+        }
+
+        binding.btnToggleAutoScroll.setOnClickListener {
+            isAutoScrollEnabled = !isAutoScrollEnabled
+            if (isAutoScrollEnabled) {
+                binding.btnToggleAutoScroll.text = "Cuộn: BẬT"
+                binding.btnToggleAutoScroll.backgroundTintList = ColorStateList.valueOf(getColor(R.color.accent_gold))
+                Toast.makeText(this, "Đã bật tự động cuộn theo giọng đọc!", Toast.LENGTH_SHORT).show()
+            } else {
+                binding.btnToggleAutoScroll.text = "Cuộn: TẮT"
+                binding.btnToggleAutoScroll.backgroundTintList = ColorStateList.valueOf(getColor(R.color.surface_card))
             }
         }
 
@@ -197,16 +296,34 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun speakPage(position: Int) {
         stopSpeaking()
-        val sentences = spokenTextCache[position] ?: return
-        if (sentences.isEmpty()) return
+        autoAdvanceRunnable?.let { handler.removeCallbacks(it) }
 
-        sentences.forEachIndexed { idx, sentence ->
+        if (isTranslationEnabled && !translatedBitmapCache.containsKey(position)) {
+            return
+        }
+
+        val items = spokenTextCache[position]
+        if (items.isNullOrEmpty()) {
+            if (isTtsEnabled && isAutoScrollEnabled) {
+                autoAdvanceRunnable = Runnable {
+                    if (isTtsEnabled && isAutoScrollEnabled && position == currentVisiblePage) {
+                        autoAdvanceToNextPage(position)
+                    }
+                }
+                handler.postDelayed(autoAdvanceRunnable!!, 3500)
+            }
+            return
+        }
+
+        items.forEachIndexed { idx, item ->
             val queueMode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            textToSpeech?.speak(sentence, queueMode, null, "page_${position}_$idx")
+            val utteranceId = "page_${position}_${idx}_${items.size}"
+            textToSpeech?.speak(item.text, queueMode, null, utteranceId)
         }
     }
 
     private fun stopSpeaking() {
+        autoAdvanceRunnable?.let { handler.removeCallbacks(it) }
         textToSpeech?.stop()
     }
 
@@ -341,7 +458,7 @@ class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                         }
 
                         translatedBitmapCache[position] = result.bitmap
-                        spokenTextCache[position] = result.spokenTexts
+                        spokenTextCache[position] = result.spokenItems
                         holder.imageView.setImageBitmap(result.bitmap)
                         holder.tvBadge.visibility = View.GONE
 
