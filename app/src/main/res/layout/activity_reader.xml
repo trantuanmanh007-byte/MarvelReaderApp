@@ -52,7 +52,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Bottom Controls (Translation & Layout Mode) -->
+    <!-- Bottom Controls (Translation, Voice TTS & Layout Mode) -->
     <LinearLayout
         android:id="@+id/readerBottomBar"
         android:layout_width="match_parent"
@@ -61,39 +61,49 @@
         android:background="#CC141418"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="10dp">
+        android:padding="8dp">
 
         <Button
             android:id="@+id/btnToggleTranslate"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="40dp"
             android:layout_weight="1"
             android:backgroundTint="@color/surface_card"
-            android:text="@string/btn_translate_off"
+            android:text="Việt hóa: TẮT"
             android:textColor="@color/text_primary"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnToggleTts"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
+            android:backgroundTint="@color/surface_card"
+            android:text="Loa: TẮT"
+            android:textColor="@color/text_primary"
+            android:textSize="11sp" />
 
         <Button
             android:id="@+id/btnToggleMode"
             android:layout_width="wrap_content"
-            android:layout_height="42dp"
-            android:layout_marginStart="8dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
             android:backgroundTint="@color/surface_card"
             android:text="@string/mode_vertical"
             android:textColor="@color/accent_gold"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
 
         <Button
             android:id="@+id/btnToggleBars"
             android:layout_width="wrap_content"
-            android:layout_height="42dp"
-            android:layout_marginStart="8dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="6dp"
             android:backgroundTint="@color/surface_card"
             android:minWidth="0dp"
             android:paddingHorizontal="10dp"
             android:text="Ẩn"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
     <!-- Floating show-menu button when bars are hidden -->
