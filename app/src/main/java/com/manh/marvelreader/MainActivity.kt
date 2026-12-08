@@ -63,6 +63,11 @@ class MainActivity : AppCompatActivity() {
         setupRecyclerViews()
         setupListeners()
         initTranslationModel()
+
+        // Tự động kiểm tra OTA ngầm khi mở ứng dụng
+        lifecycleScope.launch {
+            AppUpdater.checkUpdate(this@MainActivity, isManualCheck = false)
+        }
     }
 
     override fun onResume() {
