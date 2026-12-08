@@ -32,6 +32,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 
+data class ComicPageResult(
+    val bitmap: Bitmap,
+    val spokenTexts: List<String> = emptyList()
+)
+
 object ComicTranslator {
 
     private val recognizer by lazy {
@@ -55,7 +60,6 @@ object ComicTranslator {
     var isModelReady: Boolean = false
         private set
 
-    // Danh sách bảo vệ tên riêng Marvel khi dịch
     private val marvelGlossary = mapOf(
         "IRON MAN" to "Iron Man",
         "SPIDER-MAN" to "Spider-Man",
@@ -91,24 +95,25 @@ object ComicTranslator {
         }
     }
 
-    suspend fun translateComicPage(context: Context, sourceBitmap: Bitmap): Bitmap = withContext(Dispatchers.Default) {
+    suspend fun translateComicPage(context: Context, sourceBitmap: Bitmap): ComicPageResult = withContext(Dispatchers.Default) {
         val inputImage = InputImage.fromBitmap(sourceBitmap, 0)
         val visionText = recognizer.process(inputImage).await()
 
-        val validBlocks = visionText.textBlocks.filter { block ->
-            val box = block.boundingBox
-            box != null && box.width() >= 24 && box.height() >= 16 && normalizeComicText(block.text).length >= 2
-        }
+        // Lọc các khối chữ và sắp xếp theo vị trí đọc comic (từ trên xuống dưới, từ trái sang phải)
+        val validBlocks = visionText.textBlocks
+            .filter { block ->
+                val box = block.boundingBox
+                box != null && box.width() >= 24 && box.height() >= 16 && normalizeComicText(block.text).length >= 2
+            }
+            .sortedWith(compareBy({ it.boundingBox?.top ?: 0 }, { it.boundingBox?.left ?: 0 }))
 
-        if (validBlocks.isEmpty()) return@withContext sourceBitmap
+        if (validBlocks.isEmpty()) return@withContext ComicPageResult(sourceBitmap, emptyList())
 
         val prefs = context.getSharedPreferences("marvel_reader_prefs", Context.MODE_PRIVATE)
         val apiKey = prefs.getString("gemini_api_key", "")?.trim().orEmpty()
 
-        // 1. Lấy danh sách văn bản tiếng Anh cần dịch
         val rawTexts = validBlocks.map { normalizeComicText(it.text) }
 
-        // 2. Dịch văn bản: Ưu tiên Gemini API theo ngữ cảnh, nếu không có key thì dùng ML Kit
         val translatedTexts: List<String> = if (apiKey.isNotBlank()) {
             try {
                 translateWithGeminiBatch(apiKey, rawTexts)
@@ -119,7 +124,7 @@ object ComicTranslator {
             translateWithMlKitFallback(rawTexts)
         }
 
-        // 3. Vẽ đè bản dịch lên trang truyện
+        val spokenList = mutableListOf<String>()
         val resultBitmap = sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(resultBitmap)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -131,6 +136,8 @@ object ComicTranslator {
             val rawBox = block.boundingBox ?: return@forEachIndexed
             val translated = translatedTexts.getOrNull(index)?.trim().orEmpty()
             if (translated.isBlank()) return@forEachIndexed
+
+            spokenList.add(translated)
 
             val padX = max(6, (rawBox.width() * 0.08f).toInt())
             val padY = max(5, (rawBox.height() * 0.08f).toInt())
@@ -152,13 +159,9 @@ object ComicTranslator {
             drawAutoFitText(canvas, translated.uppercase(), expandedBox, textPaint)
         }
 
-        resultBitmap
+        ComicPageResult(resultBitmap, spokenList)
     }
 
-    /**
-     * Dịch toàn bộ trang cùng 1 request qua Gemini Flash:
-     * Giữ nguyên ngữ cảnh đối thoại, nhân vật, tiếng lóng comic chuẩn xác.
-     */
     private suspend fun translateWithGeminiBatch(apiKey: String, texts: List<String>): List<String> = withContext(Dispatchers.IO) {
         val prompt = StringBuilder()
         prompt.append("Bạn là dịch giả truyện tranh Marvel chuyên nghiệp sang tiếng Việt.\n")
@@ -209,7 +212,6 @@ object ComicTranslator {
         return texts.map { text ->
             try {
                 var translated = translator.translate(text).await()
-                // Áp dụng bộ từ điển bảo vệ tên riêng Marvel
                 marvelGlossary.forEach { (en, vi) ->
                     translated = translated.replace(Regex("(?i)\\b$en\\b"), vi)
                 }
