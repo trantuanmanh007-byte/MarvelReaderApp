@@ -32,12 +32,12 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
 
-data class ComicPageResult(
-    val bitmap: Bitmap,
-    val spokenTexts: List<String> = emptyList()
-)
-
 object ComicTranslator {
+
+    data class ComicPageResult(
+        val bitmap: Bitmap,
+        val spokenTexts: List<String> = emptyList()
+    )
 
     private val recognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
@@ -99,7 +99,6 @@ object ComicTranslator {
         val inputImage = InputImage.fromBitmap(sourceBitmap, 0)
         val visionText = recognizer.process(inputImage).await()
 
-        // Lọc các khối chữ và sắp xếp theo vị trí đọc comic (từ trên xuống dưới, từ trái sang phải)
         val validBlocks = visionText.textBlocks
             .filter { block ->
                 val box = block.boundingBox
