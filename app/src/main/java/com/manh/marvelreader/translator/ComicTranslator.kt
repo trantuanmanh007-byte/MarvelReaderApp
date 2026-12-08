@@ -34,9 +34,14 @@ import kotlin.math.min
 
 object ComicTranslator {
 
+    data class SpokenItem(
+        val text: String,
+        val relY: Float = 0f
+    )
+
     data class ComicPageResult(
         val bitmap: Bitmap,
-        val spokenTexts: List<String> = emptyList()
+        val spokenItems: List<SpokenItem> = emptyList()
     )
 
     private val recognizer by lazy {
@@ -123,7 +128,7 @@ object ComicTranslator {
             translateWithMlKitFallback(rawTexts)
         }
 
-        val spokenList = mutableListOf<String>()
+        val spokenList = mutableListOf<SpokenItem>()
         val resultBitmap = sourceBitmap.copy(Bitmap.Config.ARGB_8888, true)
         val canvas = Canvas(resultBitmap)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -136,7 +141,8 @@ object ComicTranslator {
             val translated = translatedTexts.getOrNull(index)?.trim().orEmpty()
             if (translated.isBlank()) return@forEachIndexed
 
-            spokenList.add(translated)
+            val relY = rawBox.centerY().toFloat() / sourceBitmap.height.coerceAtLeast(1).toFloat()
+            spokenList.add(SpokenItem(text = translated, relY = relY))
 
             val padX = max(6, (rawBox.width() * 0.08f).toInt())
             val padY = max(5, (rawBox.height() * 0.08f).toInt())
