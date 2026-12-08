@@ -4,6 +4,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -26,9 +27,10 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-class ReaderActivity : AppCompatActivity() {
+class ReaderActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private lateinit var binding: ActivityReaderBinding
     private lateinit var storage: ComicStorage
@@ -38,12 +40,17 @@ class ReaderActivity : AppCompatActivity() {
     private var pagerSnapHelper: PagerSnapHelper? = null
 
     private var isTranslationEnabled = false
+    private var isTtsEnabled = false
     private var isHorizontalMode = false
     private var chapterId: String = "temp"
+    private var currentVisiblePage: Int = 0
 
-    // Bộ nhớ đệm Bitmap trong phiên đọc để lật trang mượt mà
+    private var textToSpeech: TextToSpeech? = null
+    private var isTtsReady = false
+
     private val originalBitmapCache = LinkedHashMap<Int, Bitmap>()
     private val translatedBitmapCache = LinkedHashMap<Int, Bitmap>()
+    private val spokenTextCache = mutableMapOf<Int, List<String>>()
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -61,6 +68,7 @@ class ReaderActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         storage = ComicStorage(this)
+        textToSpeech = TextToSpeech(this, this)
 
         val title = intent.getStringExtra("TITLE") ?: "Đọc truyện"
         chapterId = intent.getStringExtra("CHAPTER_ID") ?: title.hashCode().toString()
@@ -82,6 +90,16 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val result = textToSpeech?.setLanguage(Locale("vi", "VN"))
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                textToSpeech?.setLanguage(Locale.getDefault())
+            }
+            isTtsReady = true
+        }
+    }
+
     private fun setupReaderRecyclerView() {
         pageAdapter = PageAdapter()
         binding.rvPages.layoutManager = LinearLayoutManager(this, LinearLayoutManager.VERTICAL, false)
@@ -91,9 +109,14 @@ class ReaderActivity : AppCompatActivity() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 val lm = recyclerView.layoutManager as? LinearLayoutManager ?: return
                 val pos = lm.findFirstVisibleItemPosition()
-                if (pos >= 0 && pageSources.isNotEmpty()) {
+                if (pos >= 0 && pos != currentVisiblePage && pageSources.isNotEmpty()) {
+                    currentVisiblePage = pos
                     binding.tvPageIndicator.text = "${pos + 1} / ${pageSources.size}"
                     storage.saveLastReadPage(chapterId, pos)
+
+                    if (isTtsEnabled) {
+                        speakPage(pos)
+                    }
                 }
             }
         })
@@ -105,14 +128,37 @@ class ReaderActivity : AppCompatActivity() {
         binding.btnToggleTranslate.setOnClickListener {
             isTranslationEnabled = !isTranslationEnabled
             if (isTranslationEnabled) {
-                binding.btnToggleTranslate.text = getString(R.string.btn_translate_on)
+                binding.btnToggleTranslate.text = "Việt hóa: BẬT"
                 binding.btnToggleTranslate.backgroundTintList = ColorStateList.valueOf(getColor(R.color.marvel_red))
-                Toast.makeText(this, "Đã bật tự động Việt hóa bóng thoại AI!", Toast.LENGTH_SHORT).show()
             } else {
-                binding.btnToggleTranslate.text = getString(R.string.btn_translate_off)
+                binding.btnToggleTranslate.text = "Việt hóa: TẮT"
                 binding.btnToggleTranslate.backgroundTintList = ColorStateList.valueOf(getColor(R.color.surface_card))
+                stopSpeaking()
             }
             pageAdapter.notifyDataSetChanged()
+        }
+
+        binding.btnToggleTts.setOnClickListener {
+            if (!isTtsReady) {
+                Toast.makeText(this, "Đang khởi động giọng đọc tiếng Việt...", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            isTtsEnabled = !isTtsEnabled
+            if (isTtsEnabled) {
+                if (!isTranslationEnabled) {
+                    isTranslationEnabled = true
+                    binding.btnToggleTranslate.text = "Việt hóa: BẬT"
+                    binding.btnToggleTranslate.backgroundTintList = ColorStateList.valueOf(getColor(R.color.marvel_red))
+                    pageAdapter.notifyDataSetChanged()
+                }
+                binding.btnToggleTts.text = "Loa: BẬT"
+                binding.btnToggleTts.backgroundTintList = ColorStateList.valueOf(getColor(R.color.accent_gold))
+                speakPage(currentVisiblePage)
+            } else {
+                binding.btnToggleTts.text = "Loa: TẮT"
+                binding.btnToggleTts.backgroundTintList = ColorStateList.valueOf(getColor(R.color.surface_card))
+                stopSpeaking()
+            }
         }
 
         binding.btnToggleMode.setOnClickListener {
@@ -149,6 +195,27 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
+    private fun speakPage(position: Int) {
+        stopSpeaking()
+        val sentences = spokenTextCache[position] ?: return
+        if (sentences.isEmpty()) return
+
+        sentences.forEachIndexed { idx, sentence ->
+            val queueMode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            textToSpeech?.speak(sentence, queueMode, null, "page_${position}_$idx")
+        }
+    }
+
+    private fun stopSpeaking() {
+        textToSpeech?.stop()
+    }
+
+    override fun onDestroy() {
+        stopSpeaking()
+        textToSpeech?.shutdown()
+        super.onDestroy()
+    }
+
     private fun loadOfflinePages(folder: File) {
         val files = storage.getSortedImageFiles(folder)
         pageSources.clear()
@@ -156,6 +223,7 @@ class ReaderActivity : AppCompatActivity() {
         pageAdapter.notifyDataSetChanged()
 
         val savedPage = storage.getLastReadPage(chapterId).coerceIn(0, (pageSources.size - 1).coerceAtLeast(0))
+        currentVisiblePage = savedPage
         binding.tvPageIndicator.text = "${savedPage + 1} / ${pageSources.size}"
         binding.rvPages.scrollToPosition(savedPage)
     }
@@ -207,7 +275,6 @@ class ReaderActivity : AppCompatActivity() {
         }
 
         if (bmp != null) {
-            // Giới hạn bộ nhớ cache tối đa 12 trang gần nhất tránh tràn RAM
             if (originalBitmapCache.size > 12) {
                 val oldestKey = originalBitmapCache.keys.firstOrNull()
                 if (oldestKey != null) originalBitmapCache.remove(oldestKey)
@@ -236,7 +303,6 @@ class ReaderActivity : AppCompatActivity() {
             holder.imageView.setImageBitmap(null)
             holder.tvBadge.visibility = View.GONE
 
-            // Điều chỉnh chiều cao phù hợp chế độ cuộn dọc hoặc lật ngang
             val lp = holder.itemView.layoutParams
             if (isHorizontalMode) {
                 lp.height = ViewGroup.LayoutParams.MATCH_PARENT
@@ -252,27 +318,36 @@ class ReaderActivity : AppCompatActivity() {
                 val orig = loadSourceBitmap(position, source)
                 if (orig == null) return@launch
 
-                // Hiển thị ngay ảnh gốc trước cho mượt
                 holder.imageView.setImageBitmap(orig)
 
                 if (isTranslationEnabled) {
                     val cachedTrans = translatedBitmapCache[position]
                     if (cachedTrans != null) {
                         holder.imageView.setImageBitmap(cachedTrans)
+                        if (isTtsEnabled && position == currentVisiblePage) {
+                            speakPage(position)
+                        }
                     } else {
                         holder.tvBadge.visibility = View.VISIBLE
-                        val translated = try {
-                            ComicTranslator.translateComicPage(this@ReaderActivity,orig)
+                        val result = try {
+                            ComicTranslator.translateComicPage(this@ReaderActivity, orig)
                         } catch (e: Exception) {
-                            orig
+                            ComicTranslator.ComicPageResult(orig, emptyList())
                         }
+
                         if (translatedBitmapCache.size > 10) {
                             val oldestKey = translatedBitmapCache.keys.firstOrNull()
                             if (oldestKey != null) translatedBitmapCache.remove(oldestKey)
                         }
-                        translatedBitmapCache[position] = translated
-                        holder.imageView.setImageBitmap(translated)
+
+                        translatedBitmapCache[position] = result.bitmap
+                        spokenTextCache[position] = result.spokenTexts
+                        holder.imageView.setImageBitmap(result.bitmap)
                         holder.tvBadge.visibility = View.GONE
+
+                        if (isTtsEnabled && position == currentVisiblePage) {
+                            speakPage(position)
+                        }
                     }
                 }
             }
